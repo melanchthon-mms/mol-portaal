@@ -263,15 +263,8 @@ export default function Import({ klaar, ga }) {
           if (error) throw error
         }
       } else {
-        const docenten = [...new Map(resultaat.ok.map((x) => [x.email, { email: x.email, naam: x.naam }])).values()]
-        // bestaande docenten behouden hun naam/beheerrechten; alleen nieuwe worden toegevoegd
-        const d = await supabase.from('docenten').upsert(docenten, { onConflict: 'email' }).select('id, email')
-        if (d.error) throw d.error
-        const idPer = Object.fromEntries(d.data.map((x) => [x.email, x.id]))
-        const klassen = Object.keys(resultaat.klassen)
-        const del = await supabase.from('klas_mentoren').delete().in('klas', klassen)
-        if (del.error) throw del.error
-        const { error } = await supabase.from('klas_mentoren').insert(resultaat.ok.map((x) => ({ klas: x.klas, docent_id: idPer[x.email] })))
+        // In één keer in de database: lukt er iets niet, dan verandert er niets. Bestaande docenten houden hun naam.
+        const { error } = await supabase.rpc('importeer_mentoren', { p_rijen: resultaat.ok.map((x) => ({ klas: x.klas, naam: x.naam, email: x.email })) })
         if (error) throw error
       }
       setRijen([])

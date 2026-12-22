@@ -170,7 +170,7 @@ function Overzicht({ ronde, docent, data, laad }) {
         </div>
         <AgendaRaster data={data} docent={docent} bezig={bezig} annuleer={annuleer} />
       </div>
-      <AgendaKoppeling docent={docent} geboekt={geboekt.length} downloaden={agenda} />
+      <AgendaKoppeling geboekt={geboekt.length} downloaden={agenda} />
       {!!data.leerlingen.length && (
         <div className="kaart">
           <div className="kop-rij">
@@ -699,8 +699,10 @@ function KlasInstelling({ klas, ronde, data, laad }) {
 }
 
 // --------------------------------------------------- Agenda-koppeling Outlook
-function AgendaKoppeling({ docent, geboekt, downloaden }) {
-  const [token, setToken] = useState(docent.agenda_token)
+function AgendaKoppeling({ geboekt, downloaden }) {
+  // De link is geheim: alleen de docent zelf kan hem ophalen (zie supabase/veiliger-dec-2026.sql)
+  const [token, setToken] = useState(null)
+  useEffect(() => { supabase.rpc('mijn_agenda_link').then(({ data }) => setToken(data || null)) }, [])
   const [open, setOpen] = useState(false)
   const url = `${import.meta.env.VITE_SUPABASE_URL}/rest/v1/rpc/agenda_feed?token=${token}&apikey=${import.meta.env.VITE_SUPABASE_ANON_KEY}`
   async function nieuw() {
@@ -716,7 +718,8 @@ function AgendaKoppeling({ docent, geboekt, downloaden }) {
       </div>
       <p>Koppel één keer: daarna staan alle afspraken vanzelf in je agenda, ook nieuwe en gewijzigde.</p>
       <div className="knoppen">
-        <KopieerKnop tekst={url} label="Agenda-link kopiëren" klaarLabel="Link gekopieerd ✓" />
+        {token ? <KopieerKnop tekst={url} label="Agenda-link kopiëren" klaarLabel="Link gekopieerd ✓" />
+          : <button disabled>Agenda-link laden…</button>}
         <button className="secundair" onClick={downloaden} disabled={!geboekt}>Eenmalig downloaden (.ics)</button>
       </div>
       {open && (
