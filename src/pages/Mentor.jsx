@@ -160,12 +160,14 @@ function Overzicht({ ronde, docent, data, laad }) {
     ]), 'text/csv;charset=utf-8')
   }
   async function verzet(van, naar) {
-    if (!naar || !await bevestig(`${van.boekingen.leerlingen.naam} verzetten naar ${dagTijd(naar.start)}? De leerling ziet de nieuwe tijd in het portaal, maar krijgt geen bericht. Laat het dus zelf even weten.`, { knop: 'Verzetten' })) return
+    if (!naar) return
+    const bij = naar.docent_id === van.docent_id ? '' : ` bij ${naar.docent_id === docent.id ? 'jou' : collegas.find(([id]) => id === naar.docent_id)?.[1]}`
+    if (!await bevestig(`${van.boekingen.leerlingen.naam} verzetten naar ${dagTijd(naar.start)}${bij}? De leerling ziet de nieuwe tijd in het portaal, maar krijgt geen bericht. Laat het dus zelf even weten.`, { knop: 'Verzetten' })) return
     await voer(async () => {
       const { error } = await supabase.rpc('mentor_plan_in', { p_slot: naar.id, p_leerling: van.boekingen.leerling_id })
       if (error) throw error
       await laad()
-    }, `Verzet naar ${dagTijd(naar.start)}.`)
+    }, `Verzet naar ${dagTijd(naar.start)}${bij}.`)
   }
   async function annuleer(b) {
     if (!await bevestig(`Afspraak van ${b.leerlingen.naam} annuleren?`)) return
@@ -192,6 +194,7 @@ function Overzicht({ ronde, docent, data, laad }) {
           in via <em>Inplannen</em>. Je kunt daarvoor ook een extra tijd toevoegen bij <em>Tijden</em>.
         </div>
       )}
+      <Wijzigingen data={data} />
       <Uitnodiging ronde={ronde} docent={docent} />
       {melding}
       <div className="kaart">
@@ -210,15 +213,98 @@ function Overzicht({ ronde, docent, data, laad }) {
         <div className="kaart">
           <div className="kop-rij">
             <h2>Mijn leerlingen ({data.boekingen.length}/{data.leerlingen.length})</h2>
-            <KopieerKnop label={`E-mails niet ingepland (${nietIngepland.length})`}
-              tekst={nietIngepland.map((l) => l.email).join('; ')} />
           </div>
-          <p className="zacht klein">Kopieer de e-mailadressen en plak ze in Outlook (BCC) om een herinnering te sturen.</p>
+          <Herinnering ronde={ronde} docent={docent} leerlingen={nietIngepland.filter((l) => !kanNietPer[l.id])} />
           <LeerlingLijst leerlingen={data.leerlingen} boekingPer={boekingPer} kanNietPer={kanNietPer} />
         </div>
       )}
       </div>
     </>
+  )
+}
+
+// Wat ouders of de duo-collega in mijn agenda hebben veranderd sinds de laatste keer 'Gezien'
+const SOORT = {
+  geboekt: ['Nieuw', 'badge groen'], verzet: ['Verzet', 'badge'], overgezet: ['Naar collega', 'badge'],
+  geannuleerd: ['Geannuleerd', 'badge rood'], opmerking: ['Opmerking', 'badge'],
+}
+function Wijzigingen({ data }) {
+  const [lijst, setLijst] = useState([])
+  const [alle, setAlle] = useState(false)
+  const { bezig, voer, melding } = useActie()
+  const laad = useCallback(async () => {
+    const { data: d, error } = await supabase.rpc('mijn_wijzigingen')
+    if (!error) setLijst(d || [])
+  }, [])
+  useEffect(() => { laad() }, [data, laad]) // ververst mee met de agenda
+  if (!lijst.length) return null
+  const kort = (t) => `${dag(t)} ${tijd(t)}`
+  const wat = (w) => ({
+    geboekt: () => kort(w.naar),
+    verzet: () => `van ${kort(w.van)} naar ${kort(w.naar)}`,
+    overgezet: () => `naar ${w.naar_mentor || 'een collega'}, ${kort(w.naar)} (was ${kort(w.van)})`,
+    geannuleerd: () => `was ${kort(w.van)}`,
+    opmerking: () => `gewijzigd bij ${kort(w.naar)}`,
+  })[w.soort]()
+  const gezien = () => voer(async () => {
+    const { error } = await supabase.rpc('wijzigingen_gezien', { p_tot: lijst[0].id })
+    if (error) throw error
+    await laad()
+  })
+  return (
+    <div className="kaart wijzigingen">
+      <div className="kop-rij">
+        <h2>Nieuw in je agenda ({lijst.length === 100 ? '100+' : lijst.length})</h2>
+        <button className="secundair klein-knop" onClick={gezien} disabled={bezig}>Gezien ✓</button>
+      </div>
+      {melding}
+      <ul className="lijst">
+        {(alle ? lijst : lijst.slice(0, 5)).map((w) => (
+          <li key={w.id}>
+            <div>
+              <strong>{w.leerling}</strong> <span className="zacht klein">{w.klas}</span>
+              <div className="klein">{wat(w)}{w.door ? ` · door ${w.door}` : ''}</div>
+            </div>
+            <span className={SOORT[w.soort][1]}>{SOORT[w.soort][0]}</span>
+          </li>
+        ))}
+      </ul>
+      {lijst.length > 5 && <button className="link" onClick={() => setAlle(!alle)}>{alle ? 'Minder tonen' : `Toon alle ${lijst.length}`}</button>}
+    </div>
+  )
+}
+
+// Herinnering voor ouders die nog niets hebben gekozen: eerst de adressen, dan de tekst
+function Herinnering({ ronde, docent, leerlingen }) {
+  const [open, setOpen] = useState(false)
+  if (!leerlingen.length) return null
+  const dicht = !ronde.open || (ronde.inschrijven_tot && new Date(ronde.inschrijven_tot) < new Date())
+  const site = window.location.origin + window.location.pathname
+  const tekst = `Beste leerling en ouder(s)/verzorger(s),
+
+Voor het MOL-gesprek (mentor, ouder(s)/verzorger(s) en leerling) is nog geen moment gekozen. Dit gesprek is verplicht.
+
+${dicht ? 'Inschrijven via de website kan niet meer. Neem daarom contact met mij op, dan plannen we samen een moment.'
+    : `Kies een moment via ${site}
+${SCHOOL.microsoft ? 'Log in met het schoolaccount van de leerling.' : 'Log in met de persoonlijke inlogcode. Code kwijt? Laat het mij weten.'}
+${ronde.inschrijven_tot ? `\nInschrijven kan tot ${dagTijd(ronde.inschrijven_tot)}.\n` : ''}
+Past geen van de momenten? Geef dat dan aan op dezelfde website; ik neem daarna contact op.`}
+
+Met vriendelijke groet,
+
+${mentorNaam(docent)}
+Mentor`
+  return (
+    <div className="herinnering">
+      <strong>Herinnering sturen aan {leerlingen.length} {leerlingen.length === 1 ? 'leerling' : 'leerlingen'} zonder afspraak</strong>
+      <div className="knoppen">
+        <KopieerKnop tekst={leerlingen.map((l) => l.email).join('; ')} label="1. E-mails kopiëren" />
+        <KopieerKnop tekst={tekst} label="2. Tekst kopiëren" />
+        <button className="link" onClick={() => setOpen(!open)}>{open ? 'Tekst verbergen' : 'Tekst bekijken'}</button>
+      </div>
+      <p className="zacht klein">Plak de adressen in Outlook bij <strong>BCC</strong>, zodat niemand elkaars adres ziet. Wie “geen moment past” heeft gemeld, staat er niet bij: die bel of mail je zelf.</p>
+      {open && <div className="uitnodiging">{tekst}</div>}
+    </div>
   )
 }
 
@@ -233,7 +319,9 @@ function AgendaRaster({ data, docent, collegas, wie, setWie, alles, setAlles, ti
   const duo = collegas.length > 0
   const mentoren = [[docent.id, docent.naam], ...collegas]
   const kleur = (id) => MENTOR_KLEUREN[Math.max(0, mentoren.findIndex(([m]) => m === id)) % MENTOR_KLEUREN.length]
-  const vrij = data.slots.filter((s) => !s.boekingen && new Date(s.start) > nu)
+  // Vrije tijden om naar te verzetten: eerst de eigen tijden, dan die van de duo-collega
+  const vrij = [...data.slots, ...data.klasSlots].filter((s) => !s.boekingen && new Date(s.start) > nu)
+  const vrijPer = mentoren.map(([id, naam]) => [id, naam, vrij.filter((s) => s.docent_id === id)]).filter(([, , l]) => l.length)
   // Op de gespreksdag zelf: laat zien welk gesprek bezig is of als volgende komt
   const vandaag = tijden.filter((s) => s.boekingen && dagKey(s.start) === dagKey(nu))
   const volgende = vandaag.map((s) => s.start).filter((t) => new Date(t) > nu).sort()[0]
@@ -297,18 +385,20 @@ function AgendaRaster({ data, docent, collegas, wie, setWie, alles, setAlles, ti
                           <div className="blok-details">
                             {tijd(s.start)}–{tijd(s.eind)}{s.lokaal ? ` · lokaal ${s.lokaal}` : ''} · {s.mentor}
                             {b.door_mentor && <span className="label">door mentor ingepland</span>}
-                            {s.docent_id === docent.id && (
-                              <div className="gesprek-acties">
-                                {!!vrij.length && (
-                                  <select aria-label="Verzetten naar een andere tijd" value="" disabled={bezig}
-                                    onChange={(e) => verzet(s, vrij.find((v) => v.id === e.target.value))}>
-                                    <option value="">Verzetten naar…</option>
-                                    {vrij.map((v) => <option key={v.id} value={v.id}>{dag(v.start)} {tijd(v.start)}{v.lokaal ? ` · ${v.lokaal}` : ''}</option>)}
-                                  </select>
-                                )}
-                                <button className="link" disabled={bezig} onClick={() => annuleer(b)}>Annuleren</button>
-                              </div>
-                            )}
+                            <div className="gesprek-acties">
+                              {!!vrij.length && (
+                                <select aria-label="Verzetten naar een andere tijd" value="" disabled={bezig}
+                                  onChange={(e) => verzet(s, vrij.find((v) => v.id === e.target.value))}>
+                                  <option value="">Verzetten naar…</option>
+                                  {vrijPer.map(([id, naam, l]) => (
+                                    <optgroup key={id} label={id === docent.id ? 'Mijn tijden' : naam}>
+                                      {l.map((v) => <option key={v.id} value={v.id}>{dag(v.start)} {tijd(v.start)}{v.lokaal ? ` · ${v.lokaal}` : ''}</option>)}
+                                    </optgroup>
+                                  ))}
+                                </select>
+                              )}
+                              {s.docent_id === docent.id && <button className="link" disabled={bezig} onClick={() => annuleer(b)}>Annuleren</button>}
+                            </div>
                           </div>
                         )}
                       </li>

@@ -294,6 +294,11 @@ button.dag-kop:hover:not(:disabled), button.gesprek-rij:hover:not(:disabled) { b
 .gesprek-acties { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
 .gesprek-acties select { width: auto; max-width: 100%; margin: 0; }
 
+.wijzigingen { border-left: 6px solid var(--oranje); }
+.wijzigingen .badge { flex-shrink: 0; }
+.wijzigingen .lijst li:last-child { border-bottom: 0; }
+.herinnering { background: #faf6fc; border: 1px solid var(--rand); border-radius: 12px; padding: 12px 14px; margin: 4px 0 14px; }
+
 /* Papier: alleen de agenda als tabel */
 .alleen-print { display: none; }
 @media print {
