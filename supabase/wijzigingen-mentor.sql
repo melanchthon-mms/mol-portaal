@@ -106,3 +106,15 @@ end $$;
 revoke all on function public.log_boeking() from public, anon, authenticated;
 revoke all on function public.mijn_wijzigingen(), public.wijzigingen_gezien(bigint) from public, anon;
 grant execute on function public.mijn_wijzigingen(), public.wijzigingen_gezien(bigint) to authenticated;
+
+-- 3. Duidelijke melding als een mentor net vol is (migratie boek_melding_mentor_vol). Past alleen de tekst in boek() aan.
+do $w$
+declare d text := pg_get_functiondef('public.boek(uuid,text)'::regprocedure);
+begin
+  if d like '%Deze mentor zit net vol%' then return; end if;
+  execute replace(d, '    raise exception ''Je kunt bij deze docent geen gesprek inplannen'';',
+'    if s.docent_id in (select docent_id from beschikbare_mentoren(s.ronde_id)) then
+      raise exception ''Deze mentor zit net vol. Kies een andere mentor.'';
+    end if;
+    raise exception ''Je kunt bij deze docent geen gesprek inplannen'';');
+end $w$;

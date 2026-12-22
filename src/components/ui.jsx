@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 export function Tabs({ tabs, actief, kies }) {
   return (
@@ -34,7 +34,13 @@ export function useActie() {
       setBezig(false)
     }
   }
-  const melding = bericht ? <Melding type={bericht.type}>{bericht.tekst}</Melding> : null
+  // Staat de melding buiten beeld (telefoon, lange lijst)? Schuif er dan naartoe
+  const plek = useRef(null)
+  useEffect(() => {
+    const v = plek.current?.getBoundingClientRect()
+    if (v && (v.top < 80 || v.bottom > window.innerHeight)) plek.current.scrollIntoView({ block: 'center' })
+  }, [bericht])
+  const melding = bericht ? <div ref={plek} role="status"><Melding type={bericht.type}>{bericht.tekst}</Melding></div> : null
   return { bezig, voer, melding, setBericht }
 }
 
