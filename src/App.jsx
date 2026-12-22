@@ -70,7 +70,7 @@ export default function App() {
           <div className="kaart">
             <h1>Geen toegang</h1>
             {gebruiker.wachtwoord ? (
-              <p>Inloggen met een wachtwoord werkt niet (meer) voor dit account. Log in met <strong>Microsoft (schoolaccount)</strong>, of vraag de beheerder om hulp.</p>
+              <p>Inloggen met een wachtwoord werkt niet (meer) voor dit account. {SCHOOL.microsoft ? <>Log in met <strong>Microsoft (schoolaccount)</strong>, of vraag</> : 'Vraag'} de beheerder om hulp.</p>
             ) : (
               <>
                 <p>Het account <strong>{gebruiker.email}</strong> staat niet in de lijst van het MOL-portaal, of heeft (nog) geen toegang.</p>

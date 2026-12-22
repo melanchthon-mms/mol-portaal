@@ -3,6 +3,10 @@ import { supabase } from '../lib/supabase.js'
 import { Laden, useActie, bevestig, bevestigTyp } from '../components/ui.jsx'
 import Leerling from './Leerling.jsx'
 import { download, maakCsv } from '../lib/files.js'
+import { SCHOOL } from '../config.js'
+
+// Waar staat het code-/wachtwoordveld op het inlogscherm? (zie Login.jsx)
+const INLOGPAD = SCHOOL.microsoft ? 'MOL-portaal → “Andere manier van inloggen”' : 'MOL-portaal'
 
 const hoofdKlas = (k) => String(k || '').trim().toUpperCase()
 const geldigMail = (m) => /^\S+@\S+\.\S+$/.test(m)
@@ -211,7 +215,7 @@ function Docenten({ d, laad, zelf }) {
     const tekst = `${x.naam} (${x.email}) verwijderen?` + (gevolgen.length ? ` Dit verwijdert ook: ${gevolgen.join(', ')}.` : '')
     if (!await bevestig(tekst, { knop: 'Verwijderen', gevaar: true })) return
     await voer(async () => {
-      const { error } = await supabase.from('docenten').delete().eq('id', x.id)
+      const { error } = await supabase.rpc('beheer_verwijder_docent', { p_docent: x.id })
       if (error) throw error
       await laad()
     }, `${x.naam} is verwijderd.`)
@@ -293,8 +297,8 @@ function Docenten({ d, laad, zelf }) {
               <button className="link" onClick={() => setNieuweCodes(null)}>Sluiten</button>
             </div>
           </div>
-          <p className="zacht klein">Alleen nu te zien. Geef elke collega persoonlijk zijn of haar wachtwoord. Inloggen: MOL-portaal → “Andere manier van inloggen”
-            → Medewerkers → e-mail + wachtwoord. Daarna zelf wijzigen via “Mijn wachtwoord wijzigen” onderaan de pagina.
+          <p className="zacht klein">Alleen nu te zien. Geef elke collega persoonlijk zijn of haar wachtwoord. Inloggen: {INLOGPAD}
+            {' '}→ Medewerkers → e-mail + wachtwoord. Daarna zelf wijzigen via “Mijn wachtwoord wijzigen” onderaan de pagina.
             Het wachtwoord werkt tot SSO bij de docent aan staat.</p>
           <div className="scroll">
             <table className="tabel">
@@ -544,7 +548,7 @@ function Leerlingen({ d, laad, bekijk }) {
               <button className="link" onClick={() => setNieuweCodes(null)}>Sluiten</button>
             </div>
           </div>
-          <p className="zacht klein">Geef elke leerling persoonlijk zijn of haar code. Inloggen: MOL-portaal → “Andere manier van inloggen” → Inlogcode.
+          <p className="zacht klein">Geef elke leerling persoonlijk zijn of haar code. Inloggen: {INLOGPAD} → Leerlingen → inlogcode.
             De code werkt tot SSO bij de leerling aan staat.</p>
           <div className="scroll">
             <table className="tabel">

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { supabase } from '../lib/supabase.js'
 import { Melding } from '../components/ui.jsx'
+import { SCHOOL } from '../config.js'
 
 export default function Login({ klaar }) {
   const [fout, setFout] = useState('')
@@ -16,6 +17,26 @@ export default function Login({ klaar }) {
     if (error) setFout(error.message)
   }
 
+  const codeOfWachtwoord = (
+    <>
+      <div className="segment">
+        <button className={keuze === 'leerling' ? 'actief' : ''} onClick={() => setKeuze('leerling')}>Leerlingen</button>
+        <button className={keuze === 'medewerker' ? 'actief' : ''} onClick={() => setKeuze('medewerker')}>Medewerkers</button>
+      </div>
+      {keuze === 'leerling' ? <CodeLogin klaar={klaar} /> : <MedewerkerLogin />}
+    </>
+  )
+
+  if (!SCHOOL.microsoft) {
+    return (
+      <div className="kaart smal">
+        <h1>MOL-gesprekken</h1>
+        <p>Plan hier het gesprek tussen mentor, ouder(s)/verzorger(s) en leerling.</p>
+        {codeOfWachtwoord}
+      </div>
+    )
+  }
+
   return (
     <div className="kaart smal">
       <h1>MOL-gesprekken</h1>
@@ -28,11 +49,7 @@ export default function Login({ klaar }) {
       </button>
       {anders && (
         <div className="anders">
-          <div className="segment">
-            <button className={keuze === 'leerling' ? 'actief' : ''} onClick={() => setKeuze('leerling')}>Leerlingen</button>
-            <button className={keuze === 'medewerker' ? 'actief' : ''} onClick={() => setKeuze('medewerker')}>Medewerkers</button>
-          </div>
-          {keuze === 'leerling' ? <CodeLogin klaar={klaar} /> : <MedewerkerLogin />}
+          {codeOfWachtwoord}
         </div>
       )}
     </div>
@@ -59,7 +76,8 @@ function CodeLogin({ klaar }) {
       if (error) throw error
       if (data === 'ok') { klaar?.(); return }
       setFout(data === 'teveel' ? 'Te veel pogingen. Probeer het over een kwartier opnieuw.'
-        : 'Deze code klopt niet of werkt niet meer. Log dan in met je schoolaccount, of vraag om een nieuwe code.')
+        : SCHOOL.microsoft ? 'Deze code klopt niet of werkt niet meer. Log dan in met je schoolaccount, of vraag om een nieuwe code.'
+          : 'Deze code klopt niet of werkt niet meer. Controleer de code, of vraag de mentor om een nieuwe.')
     } catch (err) {
       setFout('Inloggen met code lukt nu niet: ' + (err.message || err))
     } finally {
@@ -69,7 +87,7 @@ function CodeLogin({ klaar }) {
 
   return (
     <form onSubmit={inloggen}>
-      <p className="zacht klein">Voor leerlingen die nog niet met hun schoolaccount kunnen inloggen. De inlogcode krijg je van je mentor.</p>
+      <p className="zacht klein">{SCHOOL.microsoft ? 'Voor leerlingen die nog niet met hun schoolaccount kunnen inloggen. ' : 'Voor leerlingen en hun ouder(s)/verzorger(s). '}De inlogcode krijg je van je mentor.</p>
       <label>Inlogcode<input autoFocus value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="Bijv. K7QM-3XRT"
         autoComplete="off" autoCapitalize="characters" spellCheck={false} required minLength={8} maxLength={12} /></label>
       <Melding type="fout">{fout}</Melding>

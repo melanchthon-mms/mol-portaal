@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase.js'
 import { dag, dagTijd, perDag, tijd } from '../lib/fmt.js'
 import { download, maakIcs } from '../lib/files.js'
@@ -35,11 +35,14 @@ function Ronde({ ronde, kijk }) {
   const [slots, setSlots] = useState([])
   const [boeking, setBoeking] = useState(null)
   const [opmerking, setOpmerking] = useState('')
+  const bewaard = useRef('') // opmerking zoals die in de database staat
+  const [laadFout, setLaadFout] = useState(false)
   const [verplaats, setVerplaats] = useState(false)
   const [kanNiet, setKanNiet] = useState(null)
   const { bezig, voer, melding } = useActie()
 
-  const laad = useCallback(async () => {
+  // vers = true: na opslaan altijd de opmerking uit de database tonen; anders blijft getypte tekst staan
+  const laad = useCallback(async (vers = false) => {
     // Leerling zelf: RLS laat alleen de eigen rijen zien. Beheerder (kijk): expliciet op deze leerling filteren
     const eigenRij = (tabel) => {
       const q = supabase.from(tabel).select('*').eq('ronde_id', ronde.id)
@@ -53,11 +56,17 @@ function Ronde({ ronde, kijk }) {
       eigenRij('boekingen'),
       eigenRij('kan_niet'),
     ])
+    // Even geen verbinding? Laat staan wat er al staat; over 15 seconden volgt een nieuwe poging
+    if (m.error || s.error || b.error || k.error) { setLaadFout(true); return }
+    setLaadFout(false)
     setKanNiet(k.data || null)
     setMentoren(m.data || [])
     setSlots(s.data || [])
     setBoeking(b.data || null)
-    setOpmerking(b.data?.opmerking || '')
+    const oud = bewaard.current
+    const nieuw = b.data?.opmerking || ''
+    bewaard.current = nieuw
+    setOpmerking((nu) => (vers === true || nu === oud ? nieuw : nu))
   }, [ronde.id, kijk])
 
   useEffect(() => { laad() }, [laad])
@@ -85,7 +94,7 @@ function Ronde({ ronde, kijk }) {
         await laad()
         throw new Error(error.message + ' De lijst met tijden is bijgewerkt.')
       }
-      await laad()
+      await laad(true)
       setVerplaats(false)
     }, 'Het gesprek is ingepland. U kunt het in uw agenda zetten.')
   }
@@ -104,7 +113,7 @@ function Ronde({ ronde, kijk }) {
     await voer(async () => {
       const { error } = await supabase.rpc('wijzig_opmerking', { p_ronde: ronde.id, p_opmerking: opmerking })
       if (error) throw error
-      await laad()
+      await laad(true)
     }, 'Opgeslagen.')
   }
 
@@ -118,7 +127,7 @@ function Ronde({ ronde, kijk }) {
     }]), 'text/calendar')
   }
 
-  if (!mentoren) return <Laden />
+  if (!mentoren) return laadFout ? <Melding type="fout">De gegevens konden niet geladen worden. Controleer uw internetverbinding; we proberen het vanzelf opnieuw.</Melding> : <Laden />
 
   const perMentor = mentoren.map((m) => ({ ...m, slots: slots.filter((s) => s.docent_id === m.docent_id) }))
   const deMentor = mentoren.length > 1 ? 'de mentoren' : 'de mentor'

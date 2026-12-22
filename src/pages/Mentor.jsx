@@ -741,7 +741,7 @@ function Uitnodiging({ ronde, docent }) {
 Binnenkort vinden de mentorgesprekken plaats: een gesprek tussen u, uw zoon of dochter en de mentor (MOL-gesprek). Dit gesprek is verplicht. Graag nodig ik u hiervoor uit.
 
 U kunt zelf een moment kiezen via ${site}
-Log in met het schoolaccount van uw kind. U ziet dan de beschikbare tijden en kunt eventueel een vraag of opmerking voor mij achterlaten.
+${SCHOOL.microsoft ? 'Log in met het schoolaccount van uw kind.' : 'Log in met de persoonlijke inlogcode van uw kind. Die ontvangt u van mij.'} U ziet dan de beschikbare tijden en kunt eventueel een vraag of opmerking voor mij achterlaten.
 ${ronde.inschrijven_tot ? `\nInschrijven en wijzigen kan tot ${dagTijd(ronde.inschrijven_tot)}.\n` : ''}
 Past geen van de momenten? Geeft u dat dan aan via dezelfde website; ik neem daarna contact met u op.
 

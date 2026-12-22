@@ -11,5 +11,8 @@ export const SCHOOL = {
   standaardDuur: 20,
   // Standaard eetpauze bij het maken van tijdslots (mentor kan dit per keer aanpassen of leegmaken)
   eetpauze: ['17:00', '18:00'],
+  // Microsoft-login (SSO): zet op true zodra ICT dit heeft ingericht en de Azure-provider in Supabase aan staat.
+  // false = inlogscherm toont direct code/wachtwoord, zonder Microsoft-knop
+  microsoft: false,
   // Logo: vervang public/logo.png
 }
