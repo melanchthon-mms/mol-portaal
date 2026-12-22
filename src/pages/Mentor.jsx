@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { supabase } from '../lib/supabase.js'
 import { dag, dagKey, dagTijd, datumLabel, hhmm, perDag, tijd } from '../lib/fmt.js'
-import { download, maakCsv, maakIcs } from '../lib/files.js'
+import { download, maakCsv, maakIcs, veiligeCel } from '../lib/files.js'
 import { KopieerKnop, Laden, LeerlingLijst, Statistiek, Tabs, useActie, bevestig, bevestigTyp } from '../components/ui.jsx'
 import { SCHOOL } from '../config.js'
 import { WachtwoordWijzigen } from './Login.jsx'
@@ -24,11 +24,11 @@ export default function Mentor({ docent }) {
 
   return (
     <>
-      <h1>Hoi {docent.naam.split(' ')[0]}</h1>
+      <h1 className="niet-op-papier">Hoi {docent.naam.split(' ')[0]}</h1>
       {!rondes.length && <div className="kaart"><p>Er is nog geen gespreksronde aangemaakt door de beheerder.</p></div>}
       {!!rondes.length && (
         <>
-          <label className="inline">Gespreksronde
+          <label className="inline niet-op-papier">Gespreksronde
             <select value={rondeId} onChange={(e) => setRondeId(e.target.value)}>
               {rondes.map((r) => <option key={r.id} value={r.id}>{r.naam}{r.open ? ' (open)' : ' (dicht)'}</option>)}
             </select>
@@ -70,6 +70,9 @@ function useMentorData(ronde, docent) {
         .eq('ronde_id', ronde.id).eq('docent_id', docent.id).order('start'),
       supabase.from('ronde_dagen').select('*').eq('ronde_id', ronde.id).order('datum'),
     ])
+    // Even geen verbinding? Houd dan de gegevens op het scherm die er al stonden
+    const fout = (...x) => x.some((y) => y.error) && (setData((oud) => oud || 'fout'), true)
+    if (fout(km, slots, dagen)) return
     const mijnKlassen = [...new Set((km.data || []).filter((k) => k.docent_id === docent.id).map((k) => k.klas))].sort()
     const collegas = (km.data || []).filter((k) => mijnKlassen.includes(k.klas))
     let leerlingen = []
@@ -77,12 +80,15 @@ function useMentorData(ronde, docent) {
     let kanNiet = []
     if (mijnKlassen.length) {
       const l = await supabase.from('leerlingen').select('*').in('klas', mijnKlassen).order('naam')
+      if (fout(l)) return
       leerlingen = l.data || []
       if (leerlingen.length) {
         const b = await supabase.from('boekingen').select('*, slots(start, eind, docent_id, docenten(naam))')
           .eq('ronde_id', ronde.id).in('leerling_id', leerlingen.map((x) => x.id))
+        if (fout(b)) return
         boekingen = b.data || []
         const k = await supabase.from('kan_niet').select('*').eq('ronde_id', ronde.id).in('leerling_id', leerlingen.map((x) => x.id))
+        if (fout(k)) return
         kanNiet = k.data || []
       }
     }
@@ -92,17 +98,25 @@ function useMentorData(ronde, docent) {
     if (andereIds.length) {
       const ks = await supabase.from('slots').select('*, docenten(naam), boekingen(id, opmerking, door_mentor, leerling_id, leerlingen(naam, klas, email))')
         .eq('ronde_id', ronde.id).in('docent_id', andereIds).order('start')
+      if (fout(ks)) return
       klasSlots = ks.data || []
     }
     setData({ mijnKlassen, collegas, klasSlots, slots: slots.data || [], dagen: dagen.data || [], leerlingen, boekingen, kanNiet })
   }, [ronde.id, docent.id])
   useEffect(() => { laad() }, [laad])
+  // Terug op dit tabblad: meteen de laatste stand ophalen
+  useEffect(() => {
+    const vers = () => { if (!document.hidden) laad() }
+    document.addEventListener('visibilitychange', vers)
+    return () => document.removeEventListener('visibilitychange', vers)
+  }, [laad])
   return [data, laad]
 }
 
 function MentorRonde({ tab, ronde, docent }) {
   const [data, laad] = useMentorData(ronde, docent)
   if (!data) return <Laden />
+  if (data === 'fout') return <div className="melding fout">De gegevens konden niet worden geladen. <button className="link" onClick={laad}>Opnieuw proberen</button></div>
   if (tab === 'overzicht') return <Overzicht ronde={ronde} docent={docent} data={data} laad={laad} />
   if (tab === 'beschikbaarheid') return <Beschikbaarheid ronde={ronde} docent={docent} data={data} laad={laad} />
   if (tab === 'inplannen') return <Inplannen data={data} laad={laad} />
@@ -113,6 +127,16 @@ function MentorRonde({ tab, ronde, docent }) {
 function Overzicht({ ronde, docent, data, laad }) {
   const { bezig, voer, melding } = useActie()
   const geboekt = data.slots.filter((s) => s.boekingen)
+  // Welke agenda staat op het scherm? Printen en Excel volgen dezelfde keuze.
+  const [wie, setWie] = useState('ik') // 'ik', 'klas' of het id van de duo-collega
+  const [alles, setAlles] = useState(false)
+  const collegas = [...new Map(data.collegas.filter((c) => c.docent_id !== docent.id).map((c) => [c.docent_id, c.docenten?.naam || ''])).entries()]
+  const tijden = [
+    ...data.slots.map((s) => ({ ...s, mentor: docent.naam })),
+    ...data.klasSlots.map((s) => ({ ...s, mentor: s.docenten?.naam || '' })),
+  ].filter((s) => wie === 'klas' || s.docent_id === (wie === 'ik' ? docent.id : wie)).sort((a, b) => a.start.localeCompare(b.start))
+  const opLijst = alles ? tijden : tijden.filter((s) => s.boekingen)
+  const titel = wie === 'klas' ? `Klas ${data.mijnKlassen.join(', ')}` : wie === 'ik' ? docent.naam : collegas.find(([id]) => id === wie)?.[1]
   const boekingPer = useMemo(() => Object.fromEntries(data.boekingen.map((b) => [b.leerling_id, {
     tekst: `${dag(b.slots.start)} ${tijd(b.slots.start)} · ${b.slots.docenten?.naam || ''}`, opmerking: b.opmerking,
   }])), [data.boekingen])
@@ -129,11 +153,19 @@ function Overzicht({ ronde, docent, data, laad }) {
     }))), 'text/calendar')
   }
   function csv() {
-    download(`mol-${docent.naam}.csv`.replace(/\s+/g, '-'), maakCsv([
-      ['Dag', 'Start', 'Eind', 'Lokaal', 'Leerling', 'Klas', 'Opmerking'],
-      ...data.slots.map((s) => [dag(s.start), tijd(s.start), tijd(s.eind), s.lokaal || '',
-        s.boekingen?.leerlingen.naam || '', s.boekingen?.leerlingen.klas || '', s.boekingen?.opmerking || '']),
+    download(`mol-${titel}.csv`.replace(/\s+/g, '-'), maakCsv([
+      ['Dag', 'Start', 'Eind', 'Lokaal', 'Mentor', 'Leerling', 'Klas', 'Opmerking'],
+      ...opLijst.map((s) => [dag(s.start), tijd(s.start), tijd(s.eind), s.lokaal || '', s.mentor,
+        s.boekingen?.leerlingen.naam || '', s.boekingen?.leerlingen.klas || '', veiligeCel(s.boekingen?.opmerking)]),
     ]), 'text/csv;charset=utf-8')
+  }
+  async function verzet(van, naar) {
+    if (!naar || !await bevestig(`${van.boekingen.leerlingen.naam} verzetten naar ${dagTijd(naar.start)}? De leerling ziet de nieuwe tijd in het portaal, maar krijgt geen bericht. Laat het dus zelf even weten.`, { knop: 'Verzetten' })) return
+    await voer(async () => {
+      const { error } = await supabase.rpc('mentor_plan_in', { p_slot: naar.id, p_leerling: van.boekingen.leerling_id })
+      if (error) throw error
+      await laad()
+    }, `Verzet naar ${dagTijd(naar.start)}.`)
   }
   async function annuleer(b) {
     if (!await bevestig(`Afspraak van ${b.leerlingen.naam} annuleren?`)) return
@@ -146,6 +178,8 @@ function Overzicht({ ronde, docent, data, laad }) {
 
   return (
     <>
+      <PrintAgenda ronde={ronde} titel={titel} tijden={opLijst} metMentor={wie === 'klas'} />
+      <div className="niet-op-papier">
       <Statistiek items={[
         [data.boekingen.length, 'Ingepland'],
         [kanNietLijst.length, 'Contact nodig'],
@@ -164,11 +198,12 @@ function Overzicht({ ronde, docent, data, laad }) {
         <div className="kop-rij">
           <h2>Gespreksagenda</h2>
           <div className="knoppen">
-            <button className="secundair" onClick={csv} disabled={!data.slots.length}>Excel (.csv)</button>
-            <button className="secundair" onClick={() => window.print()}>Printen</button>
+            <button className="secundair" onClick={csv} disabled={!opLijst.length}>Excel (.csv)</button>
+            <button className="secundair" onClick={() => window.print()} disabled={!opLijst.length}>Printen</button>
           </div>
         </div>
-        <AgendaRaster data={data} docent={docent} bezig={bezig} annuleer={annuleer} />
+        <AgendaRaster data={data} docent={docent} collegas={collegas} wie={wie} setWie={setWie} alles={alles} setAlles={setAlles}
+          tijden={tijden} bezig={bezig} annuleer={annuleer} verzet={verzet} />
       </div>
       <AgendaKoppeling geboekt={geboekt.length} downloaden={agenda} />
       {!!data.leerlingen.length && (
@@ -182,86 +217,141 @@ function Overzicht({ ronde, docent, data, laad }) {
           <LeerlingLijst leerlingen={data.leerlingen} boekingPer={boekingPer} kanNietPer={kanNietPer} />
         </div>
       )}
+      </div>
     </>
   )
 }
 
-// Compacte agenda: blokjes per dag, inklapbaar, duo-weergave 'Hele klas'
-const MENTOR_KLEUREN = ['#5b2a86', '#0f766e', '#b45309', '#1d4ed8']
-function AgendaRaster({ data, docent, bezig, annuleer }) {
-  const [alles, setAlles] = useState(false)
-  const [heleKlas, setHeleKlas] = useState(false)
+// Gespreksagenda: per dag een lijst. Bij een duo ook de agenda van de collega of de hele klas.
+const MENTOR_KLEUREN = ['#5a2a68', '#0f766e', '#b45309', '#1d4ed8']
+const voornaam = (naam) => (naam || '').split(' ')[0]
+function AgendaRaster({ data, docent, collegas, wie, setWie, alles, setAlles, tijden, bezig, annuleer, verzet }) {
   const [dicht, setDicht] = useState({})
   const [open, setOpen] = useState(null)
-  const duo = data.klasSlots.length > 0 || new Set(data.collegas.map((c) => c.docent_id)).size > 1
-  const eigen = data.slots.map((s) => ({ ...s, mentor: docent.naam }))
-  const anderen = data.klasSlots.map((s) => ({ ...s, mentor: s.docenten?.naam || '' }))
-  const bron = heleKlas ? [...eigen, ...anderen].sort((a, b) => a.start.localeCompare(b.start)) : eigen
-  const mentoren = [...new Set([docent.naam, ...anderen.map((s) => s.mentor)])]
-  const kleur = (m) => MENTOR_KLEUREN[mentoren.indexOf(m) % MENTOR_KLEUREN.length]
-  const tellers = mentoren.map((m) => [m, data.boekingen.filter((b) => (b.slots?.docenten?.naam || '') === m).length])
-  const zonder = data.leerlingen.length - data.boekingen.length
+  const [nu, setNu] = useState(Date.now())
+  useEffect(() => { const t = setInterval(() => setNu(Date.now()), 60000); return () => clearInterval(t) }, [])
+  const duo = collegas.length > 0
+  const mentoren = [[docent.id, docent.naam], ...collegas]
+  const kleur = (id) => MENTOR_KLEUREN[Math.max(0, mentoren.findIndex(([m]) => m === id)) % MENTOR_KLEUREN.length]
+  const vrij = data.slots.filter((s) => !s.boekingen && new Date(s.start) > nu)
+  // Op de gespreksdag zelf: laat zien welk gesprek bezig is of als volgende komt
+  const vandaag = tijden.filter((s) => s.boekingen && dagKey(s.start) === dagKey(nu))
+  const volgende = vandaag.map((s) => s.start).filter((t) => new Date(t) > nu).sort()[0]
+  const stand = (s) => {
+    if (!s.boekingen || dagKey(s.start) !== dagKey(nu)) return ''
+    if (new Date(s.eind) <= nu) return 'voorbij'
+    if (new Date(s.start) <= nu) return 'nu'
+    return s.start === volgende ? 'volgende' : ''
+  }
   return (
     <>
-      <div className="knoppen raster-opties">
-        <button className={alles ? 'secundair' : ''} onClick={() => setAlles(false)}>Alleen afspraken</button>
-        <button className={alles ? '' : 'secundair'} onClick={() => setAlles(true)}>Alles</button>
-        {duo && <>
-          <span className="scheiding" />
-          <button className={heleKlas ? 'secundair' : ''} onClick={() => setHeleKlas(false)}>Mijn afspraken</button>
-          <button className={heleKlas ? '' : 'secundair'} onClick={() => setHeleKlas(true)}>Hele klas</button>
-        </>}
+      <div className="raster-opties">
+        {duo && (
+          <div className="segment">
+            {[['ik', 'Mijn afspraken'], ...collegas.map(([id, naam]) => [id, voornaam(naam)]), ['klas', 'Hele klas']].map(([id, label]) => (
+              <button key={id} className={wie === id ? 'actief' : ''} aria-pressed={wie === id} onClick={() => { setWie(id); setOpen(null) }}>{label}</button>
+            ))}
+          </div>
+        )}
+        <label className="schakel klein"><input type="checkbox" checked={alles} onChange={(e) => setAlles(e.target.checked)} /> Toon ook vrije tijden</label>
       </div>
-      {duo && heleKlas && (
+      {wie === 'klas' && (
         <p className="tellers">
-          {tellers.map(([m, n]) => <span key={m}><i style={{ background: kleur(m) }} /> {m} {n}</span>)}
-          <span>· niet ingepland {zonder}</span>
+          {mentoren.map(([id, naam]) => (
+            <span key={id}><i style={{ background: kleur(id) }} /> {naam}: {data.boekingen.filter((b) => b.slots?.docent_id === id).length}</span>
+          ))}
+          <span>Niet ingepland: {data.leerlingen.length - data.boekingen.length}</span>
         </p>
       )}
-      {!bron.length && <p className="zacht">Je hebt nog geen beschikbaarheid ingevuld.</p>}
+      {!tijden.length && <p className="zacht">{wie === 'ik' ? 'Je hebt nog geen gesprekstijden. Voeg ze toe bij Tijden.' : 'Hier zijn nog geen gesprekstijden ingevuld.'}</p>}
       <div className="raster-dagen">
-        {perDag(bron).map(([k, lijst]) => {
+        {perDag(tijden).map(([k, lijst]) => {
           const bezet = lijst.filter((s) => s.boekingen).length
           const toon = alles ? lijst : lijst.filter((s) => s.boekingen)
           return (
             <div key={k} className="dag-blok">
-              <button className="dag-kop" onClick={() => setDicht({ ...dicht, [k]: !dicht[k] })}>
+              <button className="dag-kop" aria-expanded={!dicht[k]} onClick={() => setDicht({ ...dicht, [k]: !dicht[k] })}>
                 <span>{dicht[k] ? '▸' : '▾'} {dag(lijst[0].start)}</span>
                 <span className="zacht klein">{bezet} van {lijst.length} bezet</span>
               </button>
               {!dicht[k] && (
-                <div className="blokjes">
-                  {!toon.length && <span className="zacht klein">Nog geen afspraken</span>}
+                <ul className="gesprekken">
+                  {!toon.length && <li className="zacht klein">Nog geen afspraken</li>}
                   {toon.map((s) => {
                     const b = s.boekingen
+                    if (!b) return <li key={s.id} className="gesprek vrij"><span className="tijd">{tijd(s.start)}</span> vrij{wie === 'klas' ? ` · ${voornaam(s.mentor)}` : ''}</li>
+                    const st = stand(s)
                     return (
-                      <button key={s.id} className={'blokje' + (b ? ' bezet' : '')}
-                        style={b && heleKlas ? { background: kleur(s.mentor), borderColor: kleur(s.mentor) } : undefined}
-                        onClick={() => b && setOpen(open === s.id ? null : s.id)} title={s.lokaal ? `Lokaal ${s.lokaal}` : ''}>
-                        <span className="tijd">{tijd(s.start)}</span>
-                        {b ? <span className="naam">{b.leerlingen.naam} <small>{b.leerlingen.klas}</small>{b.opmerking ? ' 💬' : ''}</span>
-                          : <span className="naam zacht">vrij</span>}
-                      </button>
+                      <li key={s.id} className={`gesprek ${st}`} style={{ borderLeftColor: kleur(s.docent_id) }}>
+                        <button className="gesprek-rij" aria-expanded={open === s.id} onClick={() => setOpen(open === s.id ? null : s.id)}>
+                          <span className="tijd">{tijd(s.start)}</span>
+                          <span className="groei">
+                            <strong>{b.leerlingen.naam}</strong> <span className="zacht klein">{b.leerlingen.klas}</span>
+                            {st === 'nu' && <span className="badge groen">Nu</span>}
+                            {st === 'volgende' && <span className="badge">Volgende</span>}
+                            {b.opmerking && <span className="gesprek-opm">“{b.opmerking}”</span>}
+                          </span>
+                          <span className="zacht klein gesprek-plek">{s.lokaal || ''}{wie === 'klas' && <span>{voornaam(s.mentor)}</span>}</span>
+                        </button>
+                        {open === s.id && (
+                          <div className="blok-details">
+                            {tijd(s.start)}–{tijd(s.eind)}{s.lokaal ? ` · lokaal ${s.lokaal}` : ''} · {s.mentor}
+                            {b.door_mentor && <span className="label">door mentor ingepland</span>}
+                            {s.docent_id === docent.id && (
+                              <div className="gesprek-acties">
+                                {!!vrij.length && (
+                                  <select aria-label="Verzetten naar een andere tijd" value="" disabled={bezig}
+                                    onChange={(e) => verzet(s, vrij.find((v) => v.id === e.target.value))}>
+                                    <option value="">Verzetten naar…</option>
+                                    {vrij.map((v) => <option key={v.id} value={v.id}>{dag(v.start)} {tijd(v.start)}{v.lokaal ? ` · ${v.lokaal}` : ''}</option>)}
+                                  </select>
+                                )}
+                                <button className="link" disabled={bezig} onClick={() => annuleer(b)}>Annuleren</button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </li>
                     )
                   })}
-                </div>
+                </ul>
               )}
-              {toon.filter((s) => s.id === open).map((s) => (
-                <div key={s.id} className="blok-details">
-                  <strong>{s.boekingen.leerlingen.naam}</strong> ({s.boekingen.leerlingen.klas}) · {tijd(s.start)}–{tijd(s.eind)}
-                  {s.lokaal && <> · lokaal {s.lokaal}</>}{heleKlas && <> · {s.mentor}</>}
-                  {s.boekingen.door_mentor && <span className="label">door mentor ingepland</span>}
-                  {s.boekingen.opmerking && <div className="opmerking">“{s.boekingen.opmerking}”</div>}
-                  {s.docent_id === docent.id && (
-                    <button className="link" disabled={bezig} onClick={() => annuleer(s.boekingen)}>Annuleren</button>
-                  )}
-                </div>
-              ))}
             </div>
           )
         })}
       </div>
     </>
+  )
+}
+
+// Alleen op papier: nette tabel per dag, met dezelfde keuze als op het scherm
+function PrintAgenda({ ronde, titel, tijden, metMentor }) {
+  return (
+    <div className="alleen-print">
+      <h1>{ronde.naam}</h1>
+      <p>{titel}</p>
+      {!tijden.length && <p>Nog geen afspraken.</p>}
+      {perDag(tijden).map(([k, lijst]) => (
+        <section key={k}>
+          <h2>{dag(lijst[0].start)}</h2>
+          <table className="tabel">
+            <thead><tr><th>Tijd</th><th>Leerling</th><th>Klas</th>{metMentor && <th>Mentor</th>}<th>Lokaal</th><th>Opmerking</th></tr></thead>
+            <tbody>
+              {lijst.map((s) => (
+                <tr key={s.id}>
+                  <td className="tijd">{tijd(s.start)}–{tijd(s.eind)}</td>
+                  <td>{s.boekingen?.leerlingen.naam || 'vrij'}</td>
+                  <td>{s.boekingen?.leerlingen.klas || ''}</td>
+                  {metMentor && <td>{s.mentor}</td>}
+                  <td>{s.lokaal || ''}</td>
+                  <td>{s.boekingen?.opmerking || ''}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      ))}
+    </div>
   )
 }
 
@@ -702,9 +792,22 @@ function KlasInstelling({ klas, ronde, data, laad }) {
 function AgendaKoppeling({ geboekt, downloaden }) {
   // De link is geheim: alleen de docent zelf kan hem ophalen (zie supabase/veiliger-dec-2026.sql)
   const [token, setToken] = useState(null)
-  useEffect(() => { supabase.rpc('mijn_agenda_link').then(({ data }) => setToken(data || null)) }, [])
+  const [stand, setStand] = useState(null) // null = bezig, getal = aantal afspraken in de link, 'fout'
   const [open, setOpen] = useState(false)
   const url = `${import.meta.env.VITE_SUPABASE_URL}/rest/v1/rpc/agenda_feed?token=${token}&apikey=${import.meta.env.VITE_SUPABASE_ANON_KEY}`
+  useEffect(() => {
+    supabase.rpc('mijn_agenda_link').then(({ data }) => { setToken(data || null); if (!data) setStand('fout') })
+  }, [])
+  // Haal de link op zoals Outlook dat doet: zo ziet de docent meteen of hij werkt
+  useEffect(() => {
+    if (!token) return
+    let weg = false
+    setStand(null)
+    fetch(url, { cache: 'no-store' })
+      .then(async (r) => { if (!r.ok) throw new Error(); return (await r.text()).split('BEGIN:VEVENT').length - 1 })
+      .then((n) => { if (!weg) setStand(n) }, () => { if (!weg) setStand('fout') })
+    return () => { weg = true }
+  }, [token, geboekt]) // eslint-disable-line
   async function nieuw() {
     if (!await bevestig('Nieuwe link maken? De oude link werkt dan niet meer; je moet de agenda opnieuw toevoegen in Outlook.')) return
     const { data, error } = await supabase.rpc('nieuwe_agenda_link')
@@ -714,20 +817,24 @@ function AgendaKoppeling({ geboekt, downloaden }) {
     <div className="kaart info">
       <div className="kop-rij">
         <h2>In je Outlook/Teams-agenda</h2>
-        <button className="link" onClick={() => setOpen(!open)}>{open ? 'Verbergen' : 'Hoe werkt het?'}</button>
+        {stand === null && <span className="badge leeg">Link controleren…</span>}
+        {typeof stand === 'number' && <span className="badge groen">✓ Link werkt · {stand} {stand === 1 ? 'afspraak' : 'afspraken'}</span>}
+        {stand === 'fout' && <span className="badge rood">Link niet bereikbaar, herlaad de pagina</span>}
       </div>
-      <p>Koppel één keer: daarna staan alle afspraken vanzelf in je agenda, ook nieuwe en gewijzigde.</p>
+      <p>Koppel één keer: nieuwe en gewijzigde afspraken komen daarna vanzelf in je agenda.</p>
       <div className="knoppen">
-        {token ? <KopieerKnop tekst={url} label="Agenda-link kopiëren" klaarLabel="Link gekopieerd ✓" />
-          : <button disabled>Agenda-link laden…</button>}
+        <KopieerKnop tekst={token ? url : ''} label="Agenda-link kopiëren" klaarLabel="Link gekopieerd ✓" />
         <button className="secundair" onClick={downloaden} disabled={!geboekt}>Eenmalig downloaden (.ics)</button>
+        <button className="link" onClick={() => setOpen(!open)}>{open ? 'Uitleg verbergen' : 'Hoe werkt het?'}</button>
       </div>
+      <p className="klein"><strong>Outlook loopt achter:</strong> het haalt de link zelf op, ongeveer elke 6 uur en soms pas na een dag. Dit portaal is altijd actueel; kijk op de gespreksdag dus hier.</p>
       {open && (
         <ol className="klein uitleg">
           <li>Klik op <strong>Agenda-link kopiëren</strong>.</li>
-          <li>Open Outlook op het web of in de nieuwe Outlook → <strong>Agenda</strong> → <strong>Agenda toevoegen</strong> → <strong>Abonneren vanaf internet</strong>.</li>
-          <li>Plak de link, geef de naam ‘MOL-gesprekken’ en klik op <strong>Importeren</strong>.</li>
-          <li>De agenda verschijnt ook in Teams. Outlook ververst een geabonneerde agenda een paar keer per dag, dus een wijziging kan even duren.</li>
+          <li>Open Outlook op het web of de nieuwe Outlook → <strong>Agenda</strong> → <strong>Agenda toevoegen</strong> → <strong>Abonneren vanaf internet</strong>.</li>
+          <li>Plak de link, geef de naam ‘MOL-gesprekken’ en klik op <strong>Importeren</strong>. De agenda verschijnt ook in Teams.</li>
+          <li>Zie je niets? Zet links in Outlook een vinkje bij ‘MOL-gesprekken’ en ga naar de week van de gesprekken.</li>
+          <li><strong>Eenmalig downloaden</strong> is een momentopname: latere wijzigingen komen daar niet in. Gebruik de link óf de download, anders staat alles dubbel.</li>
         </ol>
       )}
       <p className="zacht klein">Deel deze link niet: wie hem heeft, ziet je afspraken. <button className="link" onClick={nieuw}>Nieuwe link maken</button></p>

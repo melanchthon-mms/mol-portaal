@@ -267,19 +267,42 @@ input:focus, select:focus, textarea:focus { border-color: var(--paars); outline:
 .vraag p { margin: 0 0 12px; font-size: 1.05rem; }
 button.gevaar-vol { background: var(--fout); border-color: var(--fout); }
 
-/* Compacte gespreksagenda */
-.raster-opties { margin: 8px 0 12px; flex-wrap: wrap; }
-.raster-opties .scheiding { width: 1px; background: var(--rand); margin: 0 6px; }
-.tellers { display: flex; gap: 14px; flex-wrap: wrap; font-size: .9em; }
-.tellers i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; vertical-align: middle; }
-.raster-dagen { display: grid; gap: 12px; }
-@media (min-width: 900px) { .raster-dagen { grid-template-columns: 1fr 1fr; } }
-.dag-blok { border: 1px solid var(--rand); border-radius: 10px; padding: 8px 10px; }
-.dag-kop { all: unset; cursor: pointer; display: flex; justify-content: space-between; width: 100%; font-weight: 700; }
-.blokjes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.blokje { all: unset; cursor: default; display: flex; gap: 6px; align-items: baseline; font-size: .85em; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--rand); background: #f6f4f9; }
-.blokje.bezet { cursor: pointer; background: var(--paars, #5b2a86); color: #fff; border-color: var(--paars, #5b2a86); }
-.blokje .tijd { font-weight: 700; font-variant-numeric: tabular-nums; }
-.blokje small { opacity: .8; }
-.blok-details { margin-top: 8px; padding: 8px; background: var(--paars-licht, #efe8f6); border-radius: 8px; font-size: .9em; }
-.blok-details .link { margin-left: 8px; }
+/* Gespreksagenda */
+.raster-opties { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 8px 0 12px; }
+.raster-opties .segment { margin: 0; max-width: 100%; }
+.tellers { display: flex; gap: 4px 16px; flex-wrap: wrap; font-size: .9em; }
+.tellers i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; }
+.raster-dagen { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); align-items: start; }
+.dag-blok { min-width: 0; border: 1px solid var(--rand); border-radius: 12px; padding: 12px; }
+.dag-kop { all: unset; box-sizing: border-box; cursor: pointer; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; width: 100%; font-weight: 700; }
+.dag-kop .klein { white-space: nowrap; }
+.dag-kop:focus-visible, .gesprek-rij:focus-visible { outline: 3px solid #c9a6d6; border-radius: 6px; }
+button.dag-kop:hover:not(:disabled), button.gesprek-rij:hover:not(:disabled) { background: none; }
+.gesprekken { list-style: none; padding: 0; margin: 10px 0 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.gesprek { border-left: 4px solid var(--paars); background: #faf6fc; border-radius: 8px; }
+.gesprek .tijd { font-weight: 700; font-variant-numeric: tabular-nums; }
+.gesprek-rij { all: unset; box-sizing: border-box; width: 100%; cursor: pointer; display: flex; align-items: baseline; gap: 12px; padding: 9px 12px; }
+.gesprek-rij .badge { margin-left: 6px; }
+.gesprek-opm { display: block; font-size: .88rem; color: var(--zacht); overflow-wrap: anywhere; }
+.gesprek-plek { text-align: right; flex-shrink: 0; }
+.gesprek-plek span { display: block; }
+.gesprek.vrij { border-left-color: transparent; background: none; color: var(--zacht); padding: 2px 12px 2px 8px; font-size: .9rem; }
+.gesprek.voorbij { opacity: .55; }
+.gesprek.nu, .gesprek.volgende { background: var(--paars-licht); }
+.blok-details { padding: 0 12px 10px; font-size: .9rem; }
+.blok-details .label { margin-left: 8px; }
+.gesprek-acties { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.gesprek-acties select { width: auto; max-width: 100%; margin: 0; }
+
+/* Papier: alleen de agenda als tabel */
+.alleen-print { display: none; }
+@media print {
+  .niet-op-papier { display: none !important; }
+  .alleen-print { display: block; }
+  .alleen-print h1 { font-size: 1.4rem; margin: 0; }
+  .alleen-print h2 { font-size: 1.1rem; margin: 1.2em 0 .3em; break-after: avoid; }
+  .alleen-print tr { break-inside: avoid; }
+  .alleen-print th, .alleen-print td { font-size: .9rem; vertical-align: top; }
+  .alleen-print .tijd { white-space: nowrap; }
+  body { background: none; }
+}

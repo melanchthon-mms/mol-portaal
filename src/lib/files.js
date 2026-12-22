@@ -33,6 +33,9 @@ export function maakCsv(rijen) {
     .join('\r\n')
 }
 
+// Vrije tekst van ouders: voorkom dat Excel een tekst die met = + - of @ begint als formule leest
+export const veiligeCel = (t) => (/^[=+\-@\t]/.test(t || '') ? `'${t}` : t || '')
+
 // --- ICS (Outlook / Teams / Google agenda) ----------------------------
 const z = (d) => new Date(d).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')
 const esc = (s) => String(s ?? '').replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/[,;]/g, (m) => '\\' + m)

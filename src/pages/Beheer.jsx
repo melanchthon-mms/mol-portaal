@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { supabase } from '../lib/supabase.js'
 import { dag, datumLabel, dagTijd, hhmm, naarInput, tijd, vanInput } from '../lib/fmt.js'
-import { download, maakCsv } from '../lib/files.js'
+import { download, maakCsv, veiligeCel } from '../lib/files.js'
 import { KopieerKnop, Laden, LeerlingLijst, Tabs, Voortgang, useActie, bevestig, bevestigTyp } from '../components/ui.jsx'
 import Import from './Import.jsx'
 import Gebruikers from './Gebruikers.jsx'
@@ -282,7 +282,7 @@ function Overzicht() {
         const k = d.kanNiet.find((x) => x.leerling_id === l.id)
         return [l.klas, l.naam, l.email, b ? 'Ingepland' : k ? 'Contact nodig' : 'Niet ingepland',
           b ? dag(b.slots.start) : '', b ? tijd(b.slots.start) : '', b?.slots.docenten?.naam || '',
-          b?.slots.lokaal || '', b?.opmerking || (k ? `${k.reden}${k.voorkeur ? ' · kan wel: ' + k.voorkeur : ''}` : '')]
+          b?.slots.lokaal || '', veiligeCel(b?.opmerking || (k ? `${k.reden}${k.voorkeur ? ' · kan wel: ' + k.voorkeur : ''}` : ''))]
       }),
     ]), 'text/csv;charset=utf-8')
   }
